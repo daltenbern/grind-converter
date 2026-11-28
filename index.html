@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ode Gen 2 Grind Converter</title>
+<meta name="theme-color" content="#14110f">
+<style>
+:root{--bg:#14110f;--card:#1f1b18;--line:#37302b;--text:#f3ece4;--mute:#a39688;--accent:#d49a5a;--accent-fg:#1a1208;--bad:#ef7b6b;color-scheme:dark}
+:root[data-theme="light"]{--bg:#f7f2ec;--card:#fff;--line:#e3d8cc;--text:#241c15;--mute:#7a6b5d;--accent:#9a5b1e;--accent-fg:#fff;--bad:#c2362a;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;justify-content:center;padding:24px 16px}
+main{width:100%;max-width:480px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+h1{font-size:1.25rem;margin:0}
+h1 small{display:block;font-weight:400;color:var(--mute);font-size:.85rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
+label,.lbl{display:block;font-size:.8rem;color:var(--mute);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em}
+.row{display:flex;gap:10px;align-items:flex-end}
+.row>div{flex:1;min-width:0}
+.dash{padding-bottom:12px;color:var(--mute)}
+input{width:100%;font:inherit;font-size:1.25rem;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+input:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{flex:1;padding:10px;border:0;background:transparent;color:var(--text);font:inherit;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);font-weight:600}
+.icon{background:transparent;border:1px solid var(--line);color:var(--text);border-radius:10px;width:40px;height:40px;font-size:1.1rem;cursor:pointer}
+.out{font-size:2.4rem;font-weight:700;color:var(--accent);line-height:1.15;word-break:break-word}
+.meta{color:var(--mute);font-size:.9rem;margin-top:6px}
+.err{color:var(--bad);font-size:.9rem;margin-top:10px;min-height:1.3em}
+.warn{color:var(--bad);font-size:.85rem;margin-top:6px}
+.hint{font-size:.8rem;color:var(--mute);margin-top:8px}
+footer{font-size:.78rem;color:var(--mute)}
+footer a{color:var(--accent)}
+.field{margin-bottom:16px}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Grind Converter<small>Fellow Ode Gen 2 &rarr; other grinders</small></h1>
+  <button class="icon" id="theme" aria-label="Toggle light/dark theme">☀</button>
+</header>
+
+<section class="card">
+  <div class="field">
+    <span class="lbl">Convert to</span>
+    <div class="seg" id="target">
+      <button type="button" data-g="df64" aria-pressed="true">Turin DF64 G2</button>
+      <button type="button" data-g="k6" aria-pressed="false">KINGrinder K6</button>
+    </div>
+  </div>
+  <span class="lbl">Ode Gen 2 range</span>
+  <div class="row">
+    <div><input id="lo" inputmode="decimal" autocomplete="off" placeholder="2.2" aria-label="Ode from"></div>
+    <span class="dash">–</span>
+    <div><input id="hi" inputmode="decimal" autocomplete="off" placeholder="5.2" aria-label="Ode to"></div>
+  </div>
+  <div class="hint">Ode settings run 1–11 with .1/.2 steps (e.g. 2, 2.1, 2.2, 3). Leave the second box empty for a single value.</div>
+  <div class="err" id="err" role="alert"></div>
+</section>
+
+<section class="card" id="result" hidden>
+  <span class="lbl" id="outLbl"></span>
+  <div class="out" id="out"></div>
+  <div class="meta" id="meta"></div>
+  <div class="warn" id="warn"></div>
+</section>
+
+<footer>
+  Approximate. Each grinder’s settings are mapped to microns using the per-brew-method ranges from
+  <a href="https://honestcoffeeguide.com/coffee-grind-size-chart/" target="_blank" rel="noopener">Honest Coffee Guide</a>
+  (<a href="https://honestcoffeeguide.com/fellow-ode-brew-grinder-gen-2-grind-settings/" target="_blank" rel="noopener">Ode</a>,
+  <a href="https://honestcoffeeguide.com/turin-df64-gen-2-grind-settings/" target="_blank" rel="noopener">DF64</a>,
+  <a href="https://honestcoffeeguide.com/kingrinder-k6-grind-settings/" target="_blank" rel="noopener">K6</a>).
+  Treat the result as a starting point and dial in by taste.
+</footer>
+</main>
+
+<script>
+// Linear fits of microns vs. setting index, derived from each grinder's per-method table.
+// ode: index 0..30 (1, 1.1, 1.2, 2 ... 11) | df64: 0..90 | k6: clicks 0..160 (60 clicks per rotation, shown as rotation.click)
+const G = {
+  ode:  { a: 263.58, b: 30.291, min: 0, max: 30,  name: 'Ode Gen 2' },
+  df64: { a: 175.56, b: 9.7677, min: 0, max: 90,  name: 'Turin DF64 G2' },
+  k6:   { a: -6.04,  b: 8.5167, min: 0, max: 160, name: 'KINGrinder K6' }
+};
+const $ = id => document.getElementById(id);
+let target = 'df64';
+
+const toMicron = (g, i) => Math.max(0, G[g].a + G[g].b * i);
+const fromMicron = (g, um) => (um - G[g].a) / G[g].b;
+
+function parseOde(s) {
+  s = s.trim();
+  if (!s) return null;
+  const m = s.match(/^(\d+)(?:\.(\d))?$/);
+  if (!m) throw new Error('“' + s + '” isn’t a valid Ode setting.');
+  const n = +m[1], d = m[2] ? +m[2] : 0;
+  if (n < 1 || n > 11) throw new Error('Ode settings go from 1 to 11.');
+  if (d > 2) throw new Error('Ode has only .1 and .2 between whole numbers (got ' + s + ').');
+  if (n === 11 && d) throw new Error('11 is the coarsest Ode setting.');
+  return (n - 1) * 3 + d;
+}
+const fmtOde = i => { const n = Math.floor(i / 3) + 1, d = i % 3; return d ? n + '.' + d : '' + n; };
+const fmtOut = (g, n) => g === 'k6' ? Math.floor(n / 60) + '.' + String(n % 60).padStart(2, '0') : '' + n;
+
+function update() {
+  const err = $('err'), res = $('result');
+  err.textContent = '';
+  let a, b;
+  try {
+    a = parseOde($('lo').value);
+    b = parseOde($('hi').value);
+  } catch (e) { err.textContent = e.message; res.hidden = true; return; }
+  if (a === null && b === null) { res.hidden = true; return; }
+  if (a === null) a = b;
+  if (b === null) b = a;
+  if (a > b) [a, b] = [b, a];
+
+  const umLo = toMicron('ode', a), umHi = toMicron('ode', b);
+  const rawLo = fromMicron(target, umLo), rawHi = fromMicron(target, umHi);
+  const g = G[target];
+  const lo = Math.min(g.max, Math.max(g.min, Math.round(rawLo)));
+  const hi = Math.min(g.max, Math.max(g.min, Math.round(rawHi)));
+
+  $('outLbl').textContent = g.name + (target === 'k6' ? ' (rotations.clicks)' : '');
+  $('out').textContent = lo === hi ? fmtOut(target, lo) : fmtOut(target, lo) + ' – ' + fmtOut(target, hi);
+  const inTxt = a === b ? fmtOde(a) : fmtOde(a) + '–' + fmtOde(b);
+  const r = Math.round;
+  $('meta').textContent = 'Ode ' + inTxt + ' ≈ ' + (a === b ? r(umLo) : r(umLo) + '–' + r(umHi)) + ' µm';
+  const clampedLo = rawLo < g.min - 0.5, clampedHi = rawHi > g.max + 0.5;
+  $('warn').textContent = clampedLo || clampedHi
+    ? 'Part of this range is ' + (clampedHi ? 'coarser' : 'finer') + ' than the ' + g.name + ' can grind, so it was clamped.' : '';
+  res.hidden = false;
+}
+
+$('lo').addEventListener('input', update);
+$('hi').addEventListener('input', update);
+$('target').addEventListener('click', e => {
+  const btn = e.target.closest('button'); if (!btn) return;
+  target = btn.dataset.g;
+  document.querySelectorAll('#target button').forEach(x => x.setAttribute('aria-pressed', x === btn));
+  update();
+});
+
+// Theme: dark by default, remembered per browser.
+const root = document.documentElement;
+function setTheme(t) { root.dataset.theme = t; $('theme').textContent = t === 'dark' ? '☀' : '☾'; }
+try { setTheme(localStorage.getItem('theme') || 'dark'); } catch (e) { setTheme('dark'); }
+$('theme').addEventListener('click', () => {
+  const t = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  setTheme(t);
+  try { localStorage.setItem('theme', t); } catch (e) {}
+});
+</script>
+</body>
+</html>
